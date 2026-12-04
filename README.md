@@ -48,7 +48,7 @@ curl -fL -o add_user_key.sh https://raw.githubusercontent.com/sekihusky/linux_sh
 
 需要下載其他腳本時，將上方「只下載」指令中的兩處 `add_user_key.sh` 換成該腳本的實際檔名。若出現 `curl: command not found`，Ubuntu／Debian 可先執行 `sudo apt update && sudo apt install -y curl`（root 可省略 `sudo`）。
 
-執行後依提示輸入帳號、貼上 SSH **公鑰**，並選擇是否授予 sudo 權限；既有帳號可選擇是否重設密碼。以 `bash` 執行不需要另外設定 `chmod +x`。
+執行後只需輸入帳號並貼上一行 SSH **公鑰**。以 `bash` 執行不需要另外設定 `chmod +x`。若目前的管理員執行 `sudo` 時被要求驗證，請使用管理員自己的密碼。
 
 完成後保留目前連線，在自己的電腦另開終端測試（替換帳號、主機 IP 與私鑰路徑）：
 
@@ -62,7 +62,7 @@ ssh -i ~/.ssh/id_ed25519 your_user@your_server_ip
 
 | 腳本 | 功能 | 使用前確認 |
 | --- | --- | --- |
-| [add_user_key.sh](add_user_key.sh) | 建立或更新帳號、附加 SSH 公鑰，可選擇授予 sudo 權限 | Ubuntu／Debian；需要 root、`ssh-keygen`；互動式執行 |
+| [add_user_key.sh](add_user_key.sh) | 建立帳號或為既有帳號附加 SSH 公鑰 | Ubuntu／Debian／Rocky Linux；需要 root、`ssh-keygen`；SELinux 啟用時需要 `restorecon` |
 | [fail2ban_ssh22.sh](fail2ban_ssh22.sh) | 檢查並安裝 Fail2ban，以 nftables 封鎖 SSH TCP 22 的重複登入失敗來源 | Ubuntu／Debian + systemd；需要 root 與主機防火牆權限；不依賴 UFW；支援 `--check` |
 | [ssh_self_check.sh](ssh_self_check.sh) | 檢查 SSH 套件、設定、服務與本機握手；異常時嘗試啟動，必要時重新安裝 OpenSSH | Ubuntu／Debian + systemd；需要 root；支援 `--check` 僅檢查模式 |
 | [check_smtp_block.sh](check_smtp_block.sh) | 檢查並新增對外 TCP 25 封鎖規則 | Ubuntu 使用 UFW，其他系統使用 iptables／ip6tables；會影響直接透過 TCP 25 寄信 |
@@ -124,14 +124,14 @@ bash -n add_user_key.sh
 
 執行 `sudo bash add_user_key.sh` 後，依提示輸入帳號名稱及一行原始 SSH 公鑰：
 
-- 新帳號：建立家目錄與 Bash shell，並要求設定密碼。
-- 既有帳號：可選擇是否重設密碼，預設不重設。
-- sudo 權限：另行詢問，預設不新增；不會撤銷既有權限。
+- 新帳號會有家目錄與 Bash shell，密碼登入會鎖定，腳本不授予 sudo 權限。
+- 既有帳號只更新公鑰，保留原有密碼與 sudo 權限。
 - 公鑰：驗證格式後附加至 `~/.ssh/authorized_keys`；保留既有內容，已存在的金鑰不重複加入。
 - 備份：修改既有金鑰檔前，在同一 `.ssh` 目錄建立 `authorized_keys.backup.*`。
 - 權限：只調整 `.ssh` 與金鑰檔，不遞迴修改整個家目錄；拒絕 UID 0 帳號及檢查到的異常路徑。
+- Rocky Linux 使用相同指令。啟用 SELinux 時，腳本會依系統政策重新標記 `.ssh` 和 `authorized_keys`。若缺少 `ssh-keygen` 或 `restorecon`，可用 `sudo dnf install openssh-clients policycoreutils` 安裝。
 
-若中途失敗，已完成的變更不會自動復原。完成後保留目前連線，另開終端測試登入；實際 SSH 與 sudo 權限仍依主機的 sshd／sudoers 設定。
+若中途失敗，已完成的變更不會自動復原。完成後保留目前連線，另開終端測試登入。公鑰登入須經主機的 sshd 設定允許。
 
 ### SSH 自我檢查與修復
 

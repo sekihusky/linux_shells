@@ -1,5 +1,5 @@
 #!/bin/bash
-# Ubuntu / Debian: create a user or append an SSH public key.
+# Ubuntu / Debian / Rocky Linux: create a user or append an SSH public key.
 # Run interactively: sudo bash add_user_key.sh
 set -Eeuo pipefail
 umask 077
@@ -7,15 +7,12 @@ umask 077
 fail() { printf '錯誤：%s\n' "$*" >&2; exit 1; }
 trap 'printf "操作失敗（第 %s 行），已完成的變更不會自動復原。\n" "$LINENO" >&2' ERR
 [[ $EUID -eq 0 ]] || fail '請使用 sudo bash add_user_key.sh 執行。'
-for command in getent id ssh-keygen mktemp awk stat cp mv install useradd usermod passwd; do
+for command in getent id ssh-keygen mktemp awk stat cp mv install useradd; do
   command -v "$command" >/dev/null || fail "缺少必要指令：$command"
 done
-
-confirm() {
-  local answer
-  read -r -p "$1 [y/N]: " answer || fail '輸入已中斷。'
-  [[ $answer == y || $answer == Y ]]
-}
+if [[ -e /sys/fs/selinux/enforce ]]; then
+  command -v restorecon >/dev/null || fail 'SELinux 已啟用，但缺少 restorecon（Rocky Linux 可安裝 policycoreutils）。'
+fi
 
 read -r -p '請輸入使用者名稱: ' username || fail '輸入已中斷。'
 [[ $username =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || fail '帳號須以小寫字母或底線開頭，只能包含小寫字母、數字、底線、連字號，最多 32 字元。'
@@ -44,22 +41,8 @@ trap cleanup EXIT
 printf '%s\n' "$ssh_key" > "$work_dir/key.pub"
 ssh-keygen -lf "$work_dir/key.pub" || fail 'SSH 公鑰格式無效。'
 
-set_password=false
-grant_sudo=false
-if $existing; then
-  if confirm '是否重設既有帳號密碼？'; then set_password=true; fi
-else
-  printf '將建立新帳號，必須設定密碼以供 sudo 等操作使用。\n'
-  set_password=true
-fi
-if confirm '是否授予管理員 sudo 權限？'; then
-  command -v sudo >/dev/null || fail '請先安裝並設定 sudo。'
-  getent group sudo >/dev/null || fail '找不到 sudo 群組；此腳本適用 Ubuntu / Debian。'
-  grant_sudo=true
-fi
-
 if ! $existing; then
-  useradd -m -U -s /bin/bash "$username"
+  useradd -m -U -s /bin/bash -p '!' "$username"
 fi
 account=$(getent passwd "$username") || fail '找不到帳號資料。'
 IFS=: read -r account_name account_password user_uid user_gid account_gecos user_home user_shell <<< "$account"
@@ -77,7 +60,6 @@ if [[ -e $auth_file ]]; then
   [[ $(stat -c %h -- "$auth_file") == 1 ]] || fail 'authorized_keys 有硬連結，拒絕修改。'
 fi
 
-if $set_password; then passwd "$username"; fi
 install -d -m 700 -o "$user_uid" -g "$user_gid" -- "$ssh_dir"
 # Match key material, including existing entries with restrictions. Do not
 # append an unrestricted duplicate of a restricted key.
@@ -106,9 +88,9 @@ else
 fi
 chown "$user_uid:$user_gid" -- "$auth_file"
 chmod 600 -- "$auth_file"
-if $grant_sudo; then usermod -aG sudo "$username"; fi
+if [[ -e /sys/fs/selinux/enforce ]]; then
+  restorecon -- "$ssh_dir" "$auth_file"
+fi
 
 printf '\n完成：%s 的公鑰已設定於 %s\n' "$username" "$auth_file"
-if $set_password; then printf '密碼設定成功。\n'; fi
-if $grant_sudo; then printf '已加入 sudo 群組；實際權限依主機 sudoers 設定。\n'; fi
 printf '請保留目前連線，另開終端測試 SSH 登入；實際登入仍依 sshd 設定。\n'
