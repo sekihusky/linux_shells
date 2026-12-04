@@ -1,12 +1,12 @@
 #!/bin/bash
 # Ubuntu / Debian / Rocky Linux: create a user or append an SSH public key.
-# Run interactively: sudo bash add_user_key.sh
+# Run interactively as root: bash add_user_key.sh
 set -Eeuo pipefail
 umask 077
 
 fail() { printf '錯誤：%s\n' "$*" >&2; exit 1; }
 trap 'printf "操作失敗（第 %s 行），已完成的變更不會自動復原。\n" "$LINENO" >&2' ERR
-[[ $EUID -eq 0 ]] || fail '請使用 sudo bash add_user_key.sh 執行。'
+[[ $EUID -eq 0 ]] || fail '請以 root 執行 bash add_user_key.sh。'
 for command in getent id ssh-keygen mktemp awk stat cp mv install useradd; do
   command -v "$command" >/dev/null || fail "缺少必要指令：$command"
 done
@@ -33,13 +33,35 @@ esac
 [[ -n ${key_blob:-} ]] || fail '公鑰內容不能為空。'
 work_dir=$(mktemp -d)
 staged_file=''
+sudo_stage=''
 cleanup() {
   [[ -z $staged_file ]] || rm -f -- "$staged_file"
+  [[ -z $sudo_stage ]] || rm -f -- "$sudo_stage"
   rm -rf -- "$work_dir"
 }
 trap cleanup EXIT
 printf '%s\n' "$ssh_key" > "$work_dir/key.pub"
 ssh-keygen -lf "$work_dir/key.pub" || fail 'SSH 公鑰格式無效。'
+
+read -r -p '是否授予免密碼 sudo（可執行所有 root 指令）？ [y/N] ' sudo_answer || fail '輸入已中斷。'
+grant_sudo=false
+case "$sudo_answer" in
+  y|Y) grant_sudo=true ;;
+  ''|n|N) ;;
+  *) fail '請輸入 y 或 N。' ;;
+esac
+
+if $grant_sudo; then
+  command -v sudo >/dev/null && command -v visudo >/dev/null || fail '請先安裝 sudo。'
+  [[ -d /etc/sudoers.d ]] || fail '找不到 /etc/sudoers.d，請先確認主機的 sudo 設定。'
+  visudo -c >/dev/null || fail '現有 sudoers 設定未通過檢查。'
+  sudo_rule="/etc/sudoers.d/99-add-user-key-$username"
+  sudo_stage=$(mktemp /etc/sudoers.d/.add-user-key.XXXXXX)
+  printf '%s ALL=(root) NOPASSWD: ALL\n' "$username" > "$sudo_stage"
+  chown 0:0 -- "$sudo_stage"
+  chmod 0440 -- "$sudo_stage"
+  visudo -cf "$sudo_stage" >/dev/null || fail '免密碼 sudo 規則未通過檢查。'
+fi
 
 if ! $existing; then
   useradd -m -U -s /bin/bash -p '!' "$username"
@@ -90,6 +112,22 @@ chown "$user_uid:$user_gid" -- "$auth_file"
 chmod 600 -- "$auth_file"
 if [[ -e /sys/fs/selinux/enforce ]]; then
   restorecon -- "$ssh_dir" "$auth_file"
+fi
+
+if $grant_sudo; then
+  sudo_rule_created=false
+  if [[ -e $sudo_rule || -L $sudo_rule ]]; then
+    [[ -f $sudo_rule && ! -L $sudo_rule ]] && cmp -s -- "$sudo_stage" "$sudo_rule" ||
+      fail "既有 sudoers 規則與預期不同：$sudo_rule"
+  else
+    ln -T -- "$sudo_stage" "$sudo_rule"
+    sudo_rule_created=true
+  fi
+  if ! sudo_check=$(LC_ALL=C visudo -c) || [[ $sudo_check != *"$sudo_rule: parsed OK"* ]]; then
+    if $sudo_rule_created; then rm -- "$sudo_rule"; fi
+    fail 'sudoers 規則未通過完整設定檢查，或主機未讀取該規則。'
+  fi
+  printf '免密碼 sudo 規則已設定於 %s\n' "$sudo_rule"
 fi
 
 printf '\n完成：%s 的公鑰已設定於 %s\n' "$username" "$auth_file"

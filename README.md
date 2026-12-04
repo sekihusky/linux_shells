@@ -22,17 +22,9 @@ git pull --ff-only
 
 ### 範例：已登入 Linux，直接下載單支腳本
 
-假設你已經在 Linux 主機的終端，想從這個公開 GitHub 儲存庫下載 `add_user_key.sh` 使用，不需要 clone 整個專案，也不需要 GitHub SSH 金鑰。
+假設你已經以 root 登入 Linux 主機，想從這個公開 GitHub 儲存庫下載 `add_user_key.sh` 使用，不需要 clone 整個專案，也不需要 GitHub SSH 金鑰。
 
 直接複製以下指令，會下載到目前目錄，語法檢查通過後執行（若已有同名檔案會覆蓋）：
-
-```bash
-curl -fL -o add_user_key.sh https://raw.githubusercontent.com/sekihusky/linux_shells/main/add_user_key.sh && \
-  bash -n add_user_key.sh && \
-  sudo bash add_user_key.sh
-```
-
-如果你已經以 **root** 登入，使用這個版本：
 
 ```bash
 curl -fL -o add_user_key.sh https://raw.githubusercontent.com/sekihusky/linux_shells/main/add_user_key.sh && \
@@ -48,7 +40,7 @@ curl -fL -o add_user_key.sh https://raw.githubusercontent.com/sekihusky/linux_sh
 
 需要下載其他腳本時，將上方「只下載」指令中的兩處 `add_user_key.sh` 換成該腳本的實際檔名。若出現 `curl: command not found`，Ubuntu／Debian 可先執行 `sudo apt update && sudo apt install -y curl`（root 可省略 `sudo`）。
 
-執行後只需輸入帳號並貼上一行 SSH **公鑰**。以 `bash` 執行不需要另外設定 `chmod +x`。若目前的管理員執行 `sudo` 時被要求驗證，請使用管理員自己的密碼。
+執行後輸入帳號、貼上一行 SSH **公鑰**，再選擇是否授予免密碼 sudo。以 `bash` 執行不需要另外設定 `chmod +x`。
 
 完成後保留目前連線，在自己的電腦另開終端測試（替換帳號、主機 IP 與私鑰路徑）：
 
@@ -107,8 +99,8 @@ ssh -i ~/.ssh/id_ed25519 your_user@your_server_ip
 # 僅檢查語法，不執行腳本
 bash -n add_user_key.sh
 
-# 執行帳號與公鑰設定
-sudo bash add_user_key.sh
+# 以 root 執行帳號與公鑰設定
+bash add_user_key.sh
 ```
 
 涉及帳號、防火牆、系統設定與服務重啟的腳本通常需要 root 權限。
@@ -122,10 +114,10 @@ bash -n add_user_key.sh
 
 ### 新增 SSH 公鑰
 
-執行 `sudo bash add_user_key.sh` 後，依提示輸入帳號名稱及一行原始 SSH 公鑰：
+以 root 執行 `bash add_user_key.sh` 後，依提示輸入帳號名稱及一行原始 SSH 公鑰。
 
-- 新帳號會有家目錄與 Bash shell，密碼登入會鎖定，腳本不授予 sudo 權限。
-- 既有帳號只更新公鑰，保留原有密碼與 sudo 權限。
+- 新帳號會有家目錄與 Bash shell，密碼登入會鎖定。既有帳號的密碼設定會保留。
+- 免密碼 sudo 預設為否，直接按 Enter 或輸入 `N` 會保留帳號現有的 sudo 規則。輸入 `y` 會透過 `/etc/sudoers.d` 授予該帳號免密碼執行所有 root 指令的權限，需要 `sudo`、`visudo` 和主機載入該目錄。登入新帳號後可用 `sudo -n id -u` 驗證，成功會輸出 `0`。
 - 公鑰：驗證格式後附加至 `~/.ssh/authorized_keys`；保留既有內容，已存在的金鑰不重複加入。
 - 備份：修改既有金鑰檔前，在同一 `.ssh` 目錄建立 `authorized_keys.backup.*`。
 - 權限：只調整 `.ssh` 與金鑰檔，不遞迴修改整個家目錄；拒絕 UID 0 帳號及檢查到的異常路徑。
