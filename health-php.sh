@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Script: restart-all-php.sh
+# Script: health-php.sh
 # 說明: 檢查多版本 PHP-FPM 是否正常運作，異常時才重啟
 # 適用: CloudPanel / Ubuntu 環境
 
@@ -30,3 +30,4 @@ do
   else
     echo "[$(date)] $SERVICE is not installed or not managed by systemd."
   fi
+done

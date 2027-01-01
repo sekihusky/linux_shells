@@ -78,6 +78,12 @@ ssh -i ~/.ssh/id_ed25519 your_user@your_server_ip
 
 監控腳本以服務狀態或 TCP 連線為判斷依據，並非完整的網站健康檢查。`cloudpanel-watchdog.sh` 與 `health-php.sh` 使用 `systemctl list-units` 探索服務，可能略過未載入的服務。
 
+### Docker
+
+| 腳本 | 功能 | 使用前確認 |
+| --- | --- | --- |
+| [docker_init.sh](docker_init.sh) | 保留 Docker 安裝，清空容器、映像檔、volume、自訂網路與建置快取 | 需有 Docker daemon 操作權限。會影響整台主機的 Docker 資源，執行前請備份資料 |
+
 ## IP、主機與存取設定
 
 目前腳本未預設個人或公網 IP 白名單，也沒有 SSH／SFTP 使用者白名單。SSH 自我檢查使用回環位址測試本機服務，測試檔另含示範位址。Fail2ban 腳本只預設排除回環與主機自身位址，不加入個人來源 IP 白名單。部署前仍需確認以下設定：
@@ -105,12 +111,37 @@ bash add_user_key.sh
 
 涉及帳號、防火牆、系統設定與服務重啟的腳本通常需要 root 權限。
 
-從 Windows 複製腳本時，請使用 UTF-8（無 BOM）與 LF 換行。`.gitattributes` 已固定帳號設定、SSH 自我檢查、Fail2ban 腳本及其測試使用 LF；其他腳本仍需確認。若遇到 `$'\r': command not found`，可針對該檔案轉換，例如：
+從 Windows 複製腳本時，請使用 UTF-8（無 BOM）與 LF 換行。`.gitattributes` 已設定所有 `.sh` 檔案使用 LF。若遇到 `$'\r': command not found`，可針對該檔案轉換，例如：
 
 ```bash
 sed -i 's/\r$//' add_user_key.sh
 bash -n add_user_key.sh
 ```
+
+### 清空 Docker 資源並保留 Docker 安裝
+
+**清理範圍是目前連線的整個 Docker daemon。** `docker_init.sh` 會強制移除所有容器，包括正在執行的容器。接著會刪除所有映像檔、具名及匿名 volume，清理未使用的自訂網路和建置快取。
+
+Docker 軟體、daemon 設定和主機上透過 bind mount 掛載的檔案會保留。容器內的資料和 volume 中的資料可能永久遺失，請先備份。若連到遠端 daemon，清理會發生在遠端主機。
+
+先確認 Docker 連線目標和現有資源。若設定了 `DOCKER_HOST` 或 `DOCKER_CONTEXT`，也請核對其值。
+
+```bash
+docker context show
+docker info
+docker ps -a
+docker volume ls
+```
+
+用同一個帳號及環境執行。腳本會顯示 Docker context 和主機資訊，確認目標及備份後輸入 `DELETE` 才會開始清理。
+
+```bash
+bash docker_init.sh
+```
+
+自動化執行可用 `bash docker_init.sh --yes` 略過確認。請先確認連線目標，這個選項會立即開始清理。
+
+腳本最後會列出容器、映像檔、volume、網路及 Docker 版本。預設的 `bridge`、`host` 和 `none` 網路會保留。若指令失敗或仍有容器、映像檔、volume 或自訂網路，腳本會回傳非零狀態。已刪除的資源無法自動還原。
 
 ### 新增 SSH 公鑰
 
